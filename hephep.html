@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>TresPassing – Student Grade Progression Calculator</title>
+<meta name="claude:search" content="TresPassing is a student grade calculator. You enter a professor’s grading rules (quiz and exam weights, passing mark) and your grades, and it shows your standing, the average you still need, and how many score outcomes would pass. A dashboard graphs every saved subject. Soft green and cream design with light and dark modes.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="hooray.css"></head><body>
+<nav><div class="logo" onclick="go('landing')">Tres<b>Passing</b></div>
+<a onclick="go('landing','features')">Features</a><a onclick="go('landing','how')">How it works</a>
+<a onclick="go('dash')">Dashboard</a><button class="btn alt" id="th" aria-label="Switch light or dark mode">Light / Dark</button></nav>
+
+<section id="landing"><div class="wrap">
+<span class="pill">Student Grade Progression Calculator</span>
+<h1>Know exactly what you need to <b>pass</b>.</h1>
+<p style="max-width:520px;font-size:18px">Enter your professor’s grading rules and the grades you already have. TresPassing shows where you stand and the score you need on the rest. No guessing, no surprises at finals.</p>
+<button class="btn" onclick="go('dash')">Get started</button>
+<h2 id="features">Everything you need to stay on track</h2>
+<div class="cards">
+<div class="card"><h4>Required Grade</h4>See the average you must score on the remaining quizzes and exams to hit your passing mark.</div>
+<div class="card"><h4>Live Progress Bar</h4>Your standing updates as you type, with a clear status like On track or Out of reach.</div>
+<div class="card"><h4>Light and Dark</h4>Switch the look with the button at the top.</div></div>
+<h2 id="how">How it works</h2>
+<ol class="steps"><li><span>1</span><div><b>Create a subject</b><br>Give it a name and your passing grade.</div></li>
+<li><span>2</span><div><b>Set your grading rules</b><br>Tick the parts your class uses (quiz, attendance, activity, assignment, exam) and enter each percentage.</div></li>
+<li><span>3</span><div><b>Add the grades you have</b><br>Leave future grades blank. They count as still to come.</div></li>
+<li><span>4</span><div><b>Read your result</b><br>Get your standing and the exact average you need next.</div></li></ol>
+</div></section>
+
+<section id="dash" hidden><div class="wrap">
+<h1>Dashboard</h1>
+<div class="tabs"><button class="btn" data-t="subjects">My subjects</button><button class="btn alt" data-t="help">How it works</button></div>
+<div id="t-subjects"><button class="btn" id="new">Create new subject</button><div id="list" style="margin-top:20px"></div></div>
+<div id="t-help" hidden><div class="card">
+<p>Each subject uses your professor’s weights. Quiz, attendance, activity, assignment and exam scores are averaged with a <b>recursive definition</b>, the final grade is built one component at a time, and a <b>counting</b> step tells you how many possible scores on the remaining work would still pass.</p>
+<p>Final grade = the sum of (weight × average) of every part of the class grading. The red line on each bar marks the passing grade.</p></div></div>
+</div></section>
+
+<section id="form" hidden><div class="wrap">
+<h1 id="ft">Subject grade calculator</h1>
+<p><b>Problem:</b> students rarely know what score they still need to pass. Enter the grading rules and your grades to find out.</p>
+<div class="card">
+<div class="grid">
+<label>Subject name<input id="nm" placeholder="e.g. Discrete Structures 2"></label>
+<label>Passing grade (%)<input id="ps" type="number" value="75"></label>
+<label>Transmutation base<input id="bs" type="number" min="0" max="99" value="50"></label>
+<label class="cl"><input type="checkbox" id="rd" checked>Round final grade to the nearest integer</label></div>
+<p class="note">Rating = (Raw Score ÷ Max Score × (100 − base)) + base. Base 50 gives (Raw ÷ Max × 50) + 50. Use base 0 for no transmutation.</p>
+<h3>Class standing</h3>
+<p class="note">Tick only the parts your professor uses. Each weight is a % of the final grade.</p>
+<div id="cs"></div>
+<h3>Midterm and/or final exam</h3>
+<div id="ex"></div>
+<div id="wn" class="note"></div>
+<p class="note">Leave a grade blank if it hasn’t happened yet.</p>
+<div class="row"><button class="btn" id="go">Compute</button><button class="btn alt" id="sv">Save subject</button><button class="btn alt" id="bk">Back to dashboard</button></div>
+<div id="err" class="err"></div></div>
+<div id="out"></div>
+</div></section>
+
+<script>
+const $=s=>document.querySelector(s),E=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const f=x=>String(Math.round(x*100)/100);
+let mem=[],cur=null,computed=false;
+const isEx=k=>k.startsWith('exam');
+function load(){try{const v=localStorage.getItem('tp');return(v?JSON.parse(v):mem).filter(s=>s.parts).map(s=>{if(s.base===undefined){s.base=0;s.round=0;Object.values(s.parts).forEach(p=>p.raw=p.items.map(x=>({s:x,m:100})))}if(!s.parts.exam2)s.parts.exam2={on:0,w:0,label:'Final',raw:[{s:null,m:100}],items:[null]};return s})}catch(e){return mem}}
+function store(l){mem=l;try{localStorage.setItem('tp',JSON.stringify(l))}catch(e){}}
+function go(v,a){['landing','dash','form'].forEach(x=>$('#'+x).hidden=x!=v);if(v=='dash')renderDash();scrollTo(0,0);if(a)$('#'+a).scrollIntoView()}
+
+/* ---- Math ---- */
+const PARTS=[['quiz','Quiz'],['att','Attendance'],['act','Activity'],['asg','Assignment']];
+const NAMES={quiz:'Quiz',att:'Attendance',act:'Activity',asg:'Assignment'};
+const MAXN={quiz:20,att:60,act:30,asg:30}; // most items allowed per part
+const R0=(n,m=100)=>Array.from({length:n},()=>({s:null,m}));
+const DEF={quiz:{on:1,w:30,raw:R0(3)},att:{on:0,w:10,raw:R0(10,1)},act:{on:0,w:10,raw:R0(3)},asg:{on:1,w:20,raw:R0(2)},exam:{on:1,w:50,label:'Midterm',raw:R0(1)},exam2:{on:0,w:0,label:'Final',raw:R0(1)}};
+// Recursive definition: A(1)=x1 ; A(n)=((n-1)A(n-1)+xn)/n
+const avg=(a,n=a.length)=>n==1?a[0]:((n-1)*avg(a,n-1)+a[n-1])/n;
+const steps=a=>a.map((x,i)=>i==0?`A(1) = ${f(x)}`:`A(${i+1}) = (${i}·${f(avg(a,i))} + ${f(x)}) / ${i+1} = ${f(avg(a,i+1))}`);
+// Recursive definition: F(0)=0 ; F(k)=F(k-1)+c_k
+const Fsum=(c,k=c.length)=>k==0?0:Fsum(c,k-1)+c[k-1];
+
+function calc(s,count){
+ const keys=[...PARTS.map(p=>p[0]),'exam','exam2'],b=s.base||0;
+ const list=keys.filter(k=>s.parts[k]&&s.parts[k].on).map(k=>({k,...s.parts[k],name:isEx(k)?s.parts[k].label:NAMES[k]}));
+ const c=[],det=[],g={cs:[0,0,0],ex:[0,0,0]}; // [weight, graded weight, points earned]
+ list.forEach(p=>{const v=p.items.filter(x=>x!==null),m=v.length,N=p.items.length,gr=isEx(p.k)?g.ex:g.cs;gr[0]+=p.w;
+  if(m){const A=avg(v),ct=p.w*(m/N)*A/100;c.push(ct);gr[1]+=p.w*m/N;gr[2]+=ct;det.push({name:p.name,w:p.w,v,A,m,N,direct:v.reduce((a,b)=>a+b,0)/m})}
+  else{c.push(0);det.push({name:p.name,w:p.w,v,m:0,N})}});
+ const tgt=s.round?s.pass-0.5:s.pass,F=Fsum(c),G=g.cs[1]+g.ex[1],R=100-G,standing=G>1e-9?F/G*100:null,need=R>1e-9?(tgt-F)/R*100:null;
+ const csS=g.cs[1]>1e-9?g.cs[2]/g.cs[1]*100:null,exS=g.ex[1]>1e-9?g.ex[2]/g.ex[1]*100:null;
+ let status;
+ if(R<1e-9)status=F>=tgt-1e-9?'Passed':'Failed';
+ else if(need<=b+1e-9)status='Passed already';
+ else if(need>100)status='Out of reach';
+ else status=standing!=null&&need<=standing?'On track':'Needs effort';
+ const out={det,c,F,G,R,standing,need,status,csS,exS,hasEx:g.ex[0]>0,hasCs:g.cs[0]>0,exName:list.filter(p=>isEx(p.k)).map(p=>p.name).join(' + ')};
+ if(count){ // Fundamental Counting Principle: a score with max M has M+1 choices
+  const rem=[];list.forEach(p=>p.raw.forEach(x=>{if(x.s===null)rem.push({a:p.w/(p.raw.length*100),m:x.m})}));
+  out.k=rem.length;out.total=rem.reduce((a,x)=>a*BigInt(x.m+1),1n);
+  const fm={};rem.forEach(x=>fm[x.m+1]=(fm[x.m+1]||0)+1);out.fac=Object.entries(fm).map(([n,e])=>e>1?`${n}^${e}`:n).join(' × ');
+  let mp=new Map([[0,1n]]);
+  for(const x of rem){const nm=new Map();for(const[key,ct]of mp)for(let j=0;j<=x.m;j++){const k2=key+Math.round(x.a*(b+(100-b)*j/x.m)*1e7);nm.set(k2,(nm.get(k2)||0n)+ct)}mp=nm;if(mp.size>60000){mp=null;break}}
+  out.pass=null;if(mp){out.pass=0n;for(const[key,ct]of mp)if(F+key/1e7>=tgt-1e-6)out.pass+=ct}
+ }
+ return out;
+}
+
+/* ---- Form ---- */
+const item=(i,v,l,k)=>k=='att'
+ ?`<label>Class ${i+1}<select class="at"><option value=""${v.s===null?' selected':''}>Not yet</option><option value="1"${v.s===1?' selected':''}>Present</option><option value="0"${v.s===0?' selected':''}>Absent</option></select></label>`
+ :`<label>${l} ${i+1}<span class="two"><input type="number" min="0" placeholder="score" value="${v.s??''}"><input type="number" min="1" placeholder="out of" value="${v.m??''}"></span></label>`;
+function partHTML(k,name,p){const on=`<label class="cl"><input type="checkbox" class="on"${p.on?' checked':''}>${name}</label>`,off=p.on?'':' off';
+ if(isEx(k)){const two=k=='exam2',lead=two?`<div class="cl"><input type="checkbox" class="on" hidden${p.on?' checked':''}><b>Second exam</b></div>`:on;
+  return`<div class="part${two?'':off}" data-k="${k}"${two&&!p.on?' hidden':''}><div class="grid">${lead}<label>Which exam<select class="lb"><option${p.label=='Midterm'?' selected':''}>Midterm</option><option${p.label=='Final'?' selected':''}>Final</option></select></label><label>Weight (%)<input class="w" type="number" value="${p.w}"></label><label>Score<span class="two"><input class="x" type="number" min="0" placeholder="score" value="${p.raw[0].s??''}"><input class="xm" type="number" min="1" placeholder="out of" value="${p.raw[0].m??''}"></span></label>${two?'<label><button type="button" class="btn alt rm">Remove</button></label>':''}</div></div>`}
+ return`<div class="part${off}" data-k="${k}"><div class="grid">${on}<label>Weight (%)<input class="w" type="number" value="${p.w}"></label><label>${k=='att'?'Number of classes':'How many'}<input class="n" type="number" min="1" max="${MAXN[k]}" value="${p.raw.length}"></label></div><div class="grid5 it">${p.raw.map((v,i)=>item(i,v,name,k)).join('')}</div></div>`}
+const g_=id=>$('#'+id).value.trim();
+function read(){const n=x=>x===''?null:Number(x),parts={},base=Number(g_('bs')),rate=r=>r.s===null?null:r.s/r.m*(100-base)+base;
+ document.querySelectorAll('.part').forEach(d=>{const k=d.dataset.k,on=d.querySelector('.on').checked,w=Number(d.querySelector('.w').value);
+  const raw=isEx(k)?[{s:n(d.querySelector('.x').value.trim()),m:Number(d.querySelector('.xm').value)}]
+   :k=='att'?[...d.querySelectorAll('.it select')].map(t=>({s:t.value===''?null:Number(t.value),m:1}))
+   :[...d.querySelectorAll('.it .two')].map(t=>({s:n(t.children[0].value.trim()),m:Number(t.children[1].value)}));
+  parts[k]={on,w,raw,items:raw.map(rate)};if(isEx(k))parts[k].label=d.querySelector('.lb').value});
+ return{id:cur?.id,name:$('#nm').value.trim()||'Untitled',pass:Number(g_('ps')),base,round:$('#rd').checked?1:0,parts}}
+function check(s){const on=Object.values(s.parts).filter(p=>p.on);
+ if(!(s.pass>0&&s.pass<=100))return'Passing grade must be between 1 and 100.';
+ if(!(s.base>=0&&s.base<100))return'The transmutation base must be from 0 to 99.';
+ if(!on.length)return'Tick at least one part of the grading.';
+ if(on.some(p=>!(p.w>0)))return'Every ticked part needs a weight greater than 0.';
+ if(s.parts.exam.on&&s.parts.exam2.on&&s.parts.exam.label==s.parts.exam2.label)return'Choose different exams: one Midterm and one Final.';
+ if(Math.abs(on.reduce((a,p)=>a+p.w,0)-100)>1e-9)return'The weights of the ticked parts must add up to exactly 100%.';
+ if(on.some(p=>p.raw.some(r=>!(r.m>0&&Number.isInteger(r.m))||(r.s!==null&&!(r.s>=0&&r.s<=r.m)))))return'Each score must be at least 0 and not higher than its “out of” value, and “out of” must be a whole number above 0.';return''}
+function fill(s){$('#nm').value=s.name;$('#ps').value=s.pass;$('#bs').value=s.base;$('#rd').checked=!!s.round;
+ $('#cs').innerHTML=PARTS.map(([k,n])=>partHTML(k,n,s.parts[k])).join('');
+ $('#ex').innerHTML=partHTML('exam','Exam',s.parts.exam)+partHTML('exam2','Exam',s.parts.exam2)+`<button type="button" class="btn alt" id="addex"${s.parts.exam2.on?' hidden':''}>Add another exam (Midterm and Final)</button>`;
+ $('#out').innerHTML='';$('#err').textContent='';computed=false;weights()}
+function weights(){const p=read().parts;let cs=0,ex=0;Object.entries(p).forEach(([k,v])=>{if(v.on)isEx(k)?ex+=v.w:cs+=v.w});
+ $('#wn').textContent=`Class standing ${f(cs)}% + exams ${f(ex)}% = ${f(cs+ex)}%`+(Math.abs(cs+ex-100)<1e-9?'':' (must be 100%)')}
+function open_(s){cur=s;$('#ft').textContent=s?'Edit subject':'Create new subject';
+ fill(s||{name:'',pass:75,base:50,round:1,parts:JSON.parse(JSON.stringify(DEF))});go('form');if(s)compute()}
+function compute(){const s=read(),e=check(s);$('#err').textContent=e;if(e){$('#out').innerHTML='';return}computed=true;show(s)}
+function show(s){const r=calc(s,true),pc=r.pass==null?null:Number(r.pass*10000n/r.total)/100;
+ const bs=s.base||0,short=s.round?s.pass-0.5:s.pass;let need,nn,nl='Average needed on the rest';
+ if(r.R<1e-9){if(r.status=='Passed'){need='None needed';nn='All grades are in. You passed.'}else{nl='Points short of passing';need=f(short-r.F);nn='All grades are in. This is how far the final grade is from the passing mark.'}}
+ else if(r.need<=bs+1e-9){need='Any score';nn='Even a score of 0 earns the base rating, so you already pass.'}
+ else if(r.need>100){need=f(r.need)+'%';nn=`More than 100%, so it can’t be reached. Best possible final grade: ${f(r.F+r.R)}.`}
+ else{need=f(r.need)+'%';nn=(bs>0?`About ${f((r.need-bs)/(100-bs)*100)}% of the max raw score. `:'')+`To reach ${s.pass}%${s.round?' after rounding':''}.`}
+ const pct=x=>x==null?'—':f(x)+'%';
+ const comp=r.det.map(d=>d.m?`${d.name} (${d.m} of ${d.N} graded, weight ${d.w}%)\n  ${steps(d.v).join('\n  ')}\n  Direct check: ${f(d.direct)} ${Math.abs(d.direct-d.A)<1e-9?'✓ equal':'✗'}`:`${d.name} (weight ${d.w}%): no grades yet`).join('\n\n');
+ const fl=r.c.map((x,i)=>`F(${i+1}) = F(${i}) + ${f(x)} = ${f(Fsum(r.c,i+1))}   [${r.det[i].name}]`).join('\n');
+ const cnt=r.k==0?'Nothing is left to score, so there is exactly 1 outcome.':`A score with maximum M can be any whole number from 0 to M, so it has M + 1 choices (a class is Present or Absent: 2 choices).\nFundamental Counting Principle: ${r.fac} = ${r.total} possible outcomes\n(${r.k} score${r.k==1?'':'s'} still to come).\n`+(r.pass==null?'Too many combinations to count the passing ones exactly here.':`Outcomes that reach ${s.pass}%: ${r.pass} (${pc}%)`);
+ const tgt=short,b=s.base,rows=[];
+ Object.entries(s.parts).forEach(([k,p])=>{if(!p.on)return;const nm=isEx(k)?p.label:NAMES[k];p.raw.forEach((x,i)=>{if(x.s!==null)rows.push(`${nm}${isEx(k)?'':' '+(i+1)}: (${x.s} / ${x.m} × ${100-b}) + ${b} = ${f(x.s/x.m*(100-b)+b)}`)})});
+ const tm=`Rating = (Raw Score ÷ Max Score × ${100-b}) + ${b}\n\n`+(rows.join('\n')||'No grades entered yet.')+(s.round?`\n\nThe final grade is rounded to the nearest integer, so passing means F ≥ ${tgt} before rounding.`:'');
+ $('#out').innerHTML=`<h2>Results</h2><div class="cards">
+ <div class="card"><div>Current standing</div><div class="big">${pct(r.standing)}</div><div class="note">${f(r.F)} points earned out of ${f(r.G)} graded</div></div>
+ ${r.hasCs?`<div class="card"><div>Class standing</div><div class="big">${pct(r.csS)}</div><div class="note">Average of the graded class-standing parts</div></div>`:''}
+ ${r.hasEx?`<div class="card"><div>${E(r.exName)} exam${r.exName.includes('+')?'s':''}</div><div class="big">${pct(r.exS)}</div></div>`:''}
+ <div class="card"><div>${r.R<1e-9?'Final grade':'Final grade so far'}</div><div class="big">${r.R<1e-9&&s.round?Math.round(r.F):f(r.F)}</div><div class="note">${f(r.R)}% of the grade still to come</div></div>
+ <div class="card"><div>${nl}</div><div class="big">${need}</div><div class="note">${nn}</div></div>
+ <div class="card"><div>Status</div><div class="big">${r.status}</div></div></div>
+ <h2>How this was computed</h2><div class="card">
+ <h4>0. Transmutation (base ${b})</h4><pre>${E(tm)}</pre>
+ <h4>1. Recursive average of each part</h4><pre>A(1) = x₁\nA(n) = ((n − 1)·A(n − 1) + xₙ) / n\n\n${E(comp)}</pre>
+ <h4>2. Recursive final grade</h4><pre>F(0) = 0\nF(k) = F(k − 1) + weightₖ · (graded share) · averageₖ / 100\n\n${E(fl)}\nRemaining weight: R = 100 − ${f(r.G)} = ${f(r.R)}\nNeeded average = (${tgt} − ${f(r.F)}) / ${f(r.R)} × 100</pre>
+ <h4>3. Proof by mathematical induction that A(n) = Sₙ / n</h4><pre>Base case: A(1) = x₁ = S₁ / 1.\nAssume A(k) = Sₖ / k.\nThen A(k+1) = (k·(Sₖ/k) + xₖ₊₁) / (k+1) = Sₖ₊₁ / (k+1). ∎\nThe “Direct check” lines above confirm it on your inputs.</pre>
+ <h4>4. Counting the possible outcomes</h4><pre>${E(cnt)}</pre></div>`}
+
+/* ---- Dashboard ---- */
+function renderDash(){const l=load();$('#list').innerHTML=l.length?l.map(s=>{const r=calc(s),g=r.standing??0;
+ return`<div class="card sub"><div class="top"><b>${E(s.name)}</b><span>${r.R<1e-9?'Final grade':'So far'}: <b>${r.standing==null?'no grades yet':f(r.standing)+'%'}</b></span></div>
+ <div class="bar" role="img" aria-label="${E(s.name)} grade"><i style="width:${Math.min(g,100)}%"></i><u style="left:${s.pass}%" title="Passing ${s.pass}%"></u></div>
+ <div class="row" style="margin-top:0"><span class="chip">${r.status}</span><button class="btn alt" data-v="${s.id}">View</button><button class="btn alt" data-d="${s.id}">Delete</button></div></div>`}).join(''):'<div class="card">No subjects yet. Create your first one to see its grade here.</div>'}
+$('#list').onclick=e=>{const b=e.target.closest('button');if(!b)return;const l=load();
+ if(b.dataset.v)open_(l.find(s=>s.id==b.dataset.v));
+ if(b.dataset.d){if(b.dataset.sure){store(l.filter(s=>s.id!=b.dataset.d));renderDash()}else{b.dataset.sure=1;b.textContent='Click again to delete'}}};
+$('#new').onclick=()=>open_(null);
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{
+ document.querySelectorAll('[data-t]').forEach(x=>x.className='btn'+(x==b?'':' alt'));
+ $('#t-subjects').hidden=b.dataset.t!='subjects';$('#t-help').hidden=b.dataset.t!='help'});
+$('#go').onclick=compute;
+$('#bk').onclick=()=>go('dash');
+$('#sv').onclick=()=>{const s=read(),e=check(s);$('#err').textContent=e;if(e)return;
+ const l=load();if(!cur)cur={id:Date.now()};s.id=cur.id;const i=l.findIndex(x=>x.id==s.id);i<0?l.push(s):l[i]=s;store(l);cur=s;
+ $('#err').textContent='';$('#ft').textContent='Edit subject';show(s);$('#sv').textContent='Saved';setTimeout(()=>$('#sv').textContent='Save subject',1200)};
+$('#form').addEventListener('click',e=>{const b=e.target.closest('#addex,.rm');if(!b)return;
+ const d1=$('.part[data-k="exam"]'),d2=$('.part[data-k="exam2"]'),w1=d1.querySelector('.w'),w2=d2.querySelector('.w');
+ if(b.id=='addex'){const h=(+w1.value||0)/2;w1.value=h;w2.value=h;d1.querySelector('.on').checked=true;d1.classList.remove('off');
+  d2.querySelector('.lb').value=d1.querySelector('.lb').value=='Midterm'?'Final':'Midterm';d2.querySelector('.on').checked=true;d2.hidden=false;b.hidden=true}
+ else{w1.value=(+w1.value||0)+(+w2.value||0);w2.value=0;d2.querySelector('.on').checked=false;d2.hidden=true;$('#addex').hidden=false}
+ weights();if(computed)compute()});
+$('#form').addEventListener('change',e=>{const t=e.target,d=t.closest('.part');if(!d)return;
+ if(t.classList.contains('on'))d.classList.toggle('off',!t.checked);
+ if(t.classList.contains('n')){const k=d.dataset.k,n=Math.max(1,Math.min(MAXN[k],+t.value||1));t.value=n;
+  const old=k=='att'?[...d.querySelectorAll('.it select')].map(x=>({s:x.value===''?null:+x.value,m:1})):[...d.querySelectorAll('.it .two')].map(x=>({s:x.children[0].value===''?null:+x.children[0].value,m:+x.children[1].value||100}));
+  d.querySelector('.it').innerHTML=Array.from({length:n},(_,i)=>item(i,old[i]||{s:null,m:k=='att'?1:(old[0]?old[0].m:100)},NAMES[k],k)).join('')}
+ weights();if(computed)compute()});
+$('#form').addEventListener('input',e=>{if(e.target.closest('.card')){weights();if(computed)compute()}});
+$('#th').onclick=()=>{const r=document.documentElement,d=matchMedia('(prefers-color-scheme: dark)').matches;
+ r.dataset.theme=(r.dataset.theme||(d?'dark':'light'))=='dark'?'light':'dark'};
+</script></body></html>
